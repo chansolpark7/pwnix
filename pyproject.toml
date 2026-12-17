@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=77.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pwnix"
+version = "0.1.0"
+description = "Record a target's execution exactly, analyze it locally"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+classifiers = [
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security",
+    "Topic :: Software Development :: Debuggers",
+]
+dependencies = [
+    "pwntools>=4.11",
+]
+
+[project.scripts]
+pwnix-analyze = "pwnix.analyzer.cli:main"
+
+[project.optional-dependencies]
+test = ["pytest>=7", "httpx"]
+analyzer = ["capstone>=5", "pyelftools>=0.29", "pycparser>=2.21", "fastapi>=0.100", "uvicorn>=0.20", "orjson>=3.9"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.setuptools.packages.find]
+include = ["pwnix*"]
+
+[tool.setuptools.package-data]
+"pwnix.analyzer" = ["web/dist/*.html", "web/dist/assets/*"]
+"pwnix.recorder.agent" = ["*.so"]

@@ -1,0 +1,50 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+
+# core dumps
+*.core
+core.*
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Claude Code session config
+.claude/
+
+# stray gdb history
+.gdb_history
+
+# secrets (never commit the server password)
+.env
+.env.*
+*.env
+
+# course work stays out of this (public) repository: solves, flags, lab files
+lab*_work/
+solve*.py
+flag
+flag.txt
+flag*.txt
+FLAG
+FLAG*.txt
+core
+
+# recorder runs
+runs/
+
+# built analyzer UI is committed (pwnix-analyze ui works without node)
+!pwnix/analyzer/web/dist/
+
+# desktop shell
+desktop/node_modules/
+desktop/app-config.json

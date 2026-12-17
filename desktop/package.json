@@ -1,0 +1,16 @@
+{
+  "name": "pwnix-analyzer",
+  "productName": "Pwnix Analyzer",
+  "version": "0.2.0",
+  "description": "Desktop window for the pwnix analyzer (starts the Python server as its child)",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "package": "electron-packager . \"Pwnix Analyzer\" --platform=win32 --arch=x64 --out=../build/desktop --overwrite --asar --icon=icon/icon.ico --ignore=\"^/out\""
+  },
+  "devDependencies": {
+    "@electron/packager": "^18.3.6",
+    "electron": "^33.2.1"
+  }
+}

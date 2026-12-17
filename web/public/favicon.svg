@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2c3d5c"/><stop offset="1" stop-color="#141a26"/>
+    </linearGradient>
+    <clipPath id="past"><rect x="0" y="0" width="34" height="64"/></clipPath>
+    <clipPath id="future"><rect x="34" y="0" width="64" height="64"/></clipPath>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="13" fill="url(#g)"/>
+  <g fill="#6b788f" clip-path="url(#future)"><rect x="12" y="16" width="40" height="5" rx="2.5"/><rect x="12" y="26" width="30" height="5" rx="2.5"/><rect x="12" y="36" width="44" height="5" rx="2.5"/><rect x="12" y="46" width="17" height="5" rx="2.5"/></g>
+  <g fill="#e6ecf5" clip-path="url(#past)"><rect x="12" y="16" width="40" height="5" rx="2.5"/><rect x="12" y="26" width="30" height="5" rx="2.5"/><rect x="12" y="36" width="44" height="5" rx="2.5"/><rect x="12" y="46" width="17" height="5" rx="2.5"/></g>
+  <rect x="32.25" y="12" width="3.5" height="44" rx="1.5" fill="#3794ff"/>
+  <path d="M 28 7 H 40 L 34 14.5 Z" fill="#3794ff"/>
+</svg>
