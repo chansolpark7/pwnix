@@ -112,6 +112,19 @@ def _base_env(run):
 
 
 def _resolve(run):
+    """_resolve_now, kept until the user's declarations change (every struct view asks)."""
+    decls = _user_decls(run)
+    key = tuple(sorted(decls.items()))
+    got = run._analyses.get("structs_resolved")
+    if got is not None and got[0] == key:
+        return got[1]
+    res = _resolve_now(run)
+    run._analyses["structs_resolved"] = (key, res)
+    run._analyses["structs_types"] = (key, {})
+    return res
+
+
+def _resolve_now(run):
     """(env, user, errors): every type known (built-in, then debug info, then the user's),
     the user's own names with what each is ({name: 'struct' | 'typedef' | 'enum'}), and the
     user declarations that do not lay out, with the reason. A declaration is laid out after the
@@ -229,6 +242,18 @@ def remove(run, name):
 
 def _type_of(run, env, type_text):
     """The Field a C type names: `int`, `char[16]`, `struct note *`, `node_t`."""
+    cache = run._analyses.get("structs_types")
+    memo = cache[1] if cache is not None and cache[1] is not None and run._analyses.get("structs_resolved") \
+        and run._analyses["structs_resolved"][1][0] is env else None
+    if memo is not None and type_text in memo:
+        return memo[type_text]
+    res = _type_of_now(run, env, type_text)
+    if memo is not None:
+        memo[type_text] = res
+    return res
+
+
+def _type_of_now(run, env, type_text):
     t = " ".join(type_text.split())
     m = re.match(r"^(.*?)\s*((?:\[[^\]]*\])*)$", t)
     base, dims = (m.group(1), m.group(2)) if m else (t, "")

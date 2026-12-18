@@ -7,6 +7,7 @@ import json
 import os
 import re
 import struct
+import threading
 from functools import cached_property
 
 from . import ingest as _ingest
@@ -56,6 +57,8 @@ class Run:
         self._state_cache = {}
         self._maps_cache = {}
         self._analyses = {}
+        self._frames = {}             # t -> frames: Stack, Locals and names in expressions ask at once
+        self._frames_lock = threading.Lock()
 
     def plt_end(self, a):
         """End of the PLT section holding a (None: a is not in a PLT). A stub name must not
@@ -272,6 +275,11 @@ class Run:
         keep = {k: v for k, v in self._analyses.items() if k == "project_data"}
         self._analyses.clear()
         self._analyses.update(keep)
+        self.forget_frames()
+
+    def forget_frames(self):
+        with self._frames_lock:
+            self._frames.clear()
 
     def sym(self, addr, t=None):
         r = self.symbols.lookup(addr, t)
@@ -393,8 +401,18 @@ class Run:
         return self.analysis("flow", lambda: Flow(self))
 
     def stack(self, t):
+        """The calls running at t (stack.frames), kept for the last few t asked."""
         from .stack import frames
-        return frames(self, t)
+        with self._frames_lock:
+            got = self._frames.get(t)
+        if got is not None:
+            return got
+        fr = frames(self, t)
+        with self._frames_lock:
+            self._frames[t] = fr
+            while len(self._frames) > 16:
+                self._frames.pop(next(iter(self._frames)))
+        return fr
 
     def stack_events(self):
         from .stack import stack_events

@@ -520,18 +520,28 @@ def accesses(run, f, t, lo, hi):
     st = run.store
     rows = st.q("SELECT pc, COUNT(*), MIN(i) FROM ticks WHERE kind = 0 AND i >= ? AND i < ? AND pc >= ? AND pc < ? "
                 "GROUP BY pc", (f.entered, end, flo, fhi))
-    acc = {}
+    # decode first, then fetch every register set needed in one ordered pass
+    todo = []
+    need = []
     for pc, cnt, first in rows:
         d = run.insn(first)
         if d is None:
             continue
-        regs = st.regs_at(first)
-        for op in d.operands:
-            if op.get("kind") != "mem":
-                continue
+        mems = [op for op in d.operands if op.get("kind") == "mem" and op["mem"][0] not in ("fs", "gs")]
+        if not mems:
+            continue
+        moving = cnt > 1 and any(not (op["mem"][2] is None and op["mem"][1] in (run.sp, run.bp, None)) for op in mems)
+        runs = [k for (k,) in st.q("SELECT i FROM ticks WHERE pc = ? AND i >= ? AND i < ? ORDER BY i LIMIT 256",
+                                   (pc, f.entered, end))] if moving else []
+        todo.append((pc, cnt, first, d, mems, runs))
+        need.append(first)
+        need.extend(runs)
+    regs_of = st.regs_many(need)
+    acc = {}
+    for pc, cnt, first, d, mems, runs in todo:
+        regs = regs_of[first]
+        for op in mems:
             seg, base, index, scale, disp = op["mem"]
-            if seg in ("fs", "gs"):
-                continue
             slot = ("M", seg, base, index, scale, disp, op["size"])
             a = S.mem_addr(slot, regs, d, run.is64)
             a_hi = a + (op["size"] or 1)
@@ -539,9 +549,8 @@ def accesses(run, f, t, lo, hi):
             if cnt > 1 and not fixed:
                 # the address can move between executions (buf[i] in a loop): the extent over
                 # the executions (up to 256 of them)
-                for (k,) in st.q("SELECT i FROM ticks WHERE pc = ? AND i >= ? AND i < ? ORDER BY i LIMIT 256",
-                                 (pc, f.entered, end)):
-                    x = S.mem_addr(slot, st.regs_at(k), d, run.is64)
+                for k in runs:
+                    x = S.mem_addr(slot, regs_of[k], d, run.is64)
                     if cfa - 0x100000 < x < cfa + 0x1000:
                         a, a_hi = min(a, x), max(a_hi, x + (op["size"] or 1))
             if d.mnemonic == "lea":
@@ -595,6 +604,7 @@ def set_slot_name(run, func, cfa_off, size, name, typ=None):
         lst.append({"cfa_off": cfa_off, "size": size, "name": name, "type": typ})
     names[func] = lst
     pd.set("stack_names", names)
+    run.forget_frames()
     return lst
 
 

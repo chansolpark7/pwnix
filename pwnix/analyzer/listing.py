@@ -62,31 +62,24 @@ def listing(run, t):
         off += max(d.size, 1)
 
     by_addr = {r["addr"]: r for r in insns}
-    # run counts: whole run, and this call
-    for p, c in run.store.q("SELECT pc, COUNT(*) FROM ticks WHERE kind = 0 AND pc >= ? AND pc < ? GROUP BY pc", (lo, hi)):
+    # run counts (whole run, this call) and branch directions do not change with t: worked out
+    # once per function and once per call, so stepping through a function costs nothing here
+    whole, taken = run.analysis("listing_counts:%d:%d" % (lo, hi), lambda: _run_counts(run, lo, hi, insns))
+    for p, c in whole.items():
         if p in by_addr:
             by_addr[p]["count"] = c
-    if len(sc.segs) <= 4000:
-        here_counts = {}
-        for a, e, _idx in sc.segs:
-            for p, c in run.store.q("SELECT pc, COUNT(*) FROM ticks WHERE i >= ? AND i < ? AND pc >= ? AND pc < ? AND kind = 0 "
-                                    "GROUP BY pc", (a, e, lo, hi)):
-                here_counts[p] = here_counts.get(p, 0) + c
-        for p, c in here_counts.items():
+    for p, (tk, fl) in taken.items():
+        r = by_addr.get(p)
+        if r is not None:
+            if tk:
+                r["taken"] = tk
+            if fl:
+                r["fall"] = fl
+    counts = _call_counts(run, sc, lo, hi)
+    if counts is not None:
+        for p, c in counts.items():
             if p in by_addr:
                 by_addr[p]["here"] = c
-    # which way the conditional branches went: the pc of the next tick
-    jccs = [r["addr"] for r in insns if r.get("kind") == "jcc" and r.get("count")]
-    for k in range(0, len(jccs), 400):
-        part = jccs[k:k + 400]
-        q = ("SELECT a.pc, b.pc, COUNT(*) FROM ticks a JOIN ticks b ON b.i = a.i + 1 WHERE a.pc IN (%s) GROUP BY a.pc, b.pc"
-             % ",".join("?" * len(part)))
-        for p, nx, c in run.store.q(q, part):
-            r = by_addr[p]
-            if nx == r.get("target"):
-                r["taken"] = r.get("taken", 0) + c
-            elif nx == p + r["size"]:
-                r["fall"] = r.get("fall", 0) + c
     # source lines; line_bp: a breakpoint on the line stops here (gdb's address for it)
     locs = {}
     for r in insns:
@@ -104,3 +97,52 @@ def listing(run, t):
     return {"name": name or frame_name(run, f), "lo": lo, "hi": hi, "truncated": truncated, "pc": here,
             "next_pc": nxt, "uid": sc.uid, "insns": insns,
             "binary": os.path.basename(run.map_of(lo, t).path) if run.map_of(lo, t) else None}
+
+
+def _run_counts(run, lo, hi, insns):
+    """{pc: times run} over the whole run, and {jcc pc: (taken, fell through)}."""
+    whole = dict(run.store.q("SELECT pc, COUNT(*) FROM ticks WHERE kind = 0 AND pc >= ? AND pc < ? GROUP BY pc", (lo, hi)))
+    size = {r["addr"]: r["size"] for r in insns}
+    target = {r["addr"]: r.get("target") for r in insns}
+    jccs = [r["addr"] for r in insns if r.get("kind") == "jcc" and whole.get(r["addr"])]
+    taken = {}
+    for k in range(0, len(jccs), 400):
+        part = jccs[k:k + 400]
+        q = ("SELECT a.pc, b.pc, COUNT(*) FROM ticks a JOIN ticks b ON b.i = a.i + 1 WHERE a.pc IN (%s) GROUP BY a.pc, b.pc"
+             % ",".join("?" * len(part)))
+        for p, nx, c in run.store.q(q, part):
+            tk, fl = taken.get(p, (0, 0))
+            if nx == target.get(p):
+                tk += c
+            elif nx == p + size[p]:
+                fl += c
+            taken[p] = (tk, fl)
+    return whole, taken
+
+
+_CALLS = {}           # (run, call uid, lo, hi) -> {pc: times run in that call}; a few calls are kept
+
+
+def _call_counts(run, sc, lo, hi):
+    """{pc: times run} in the call running at t (its own ticks, not its callees'), or None
+    when the call is split into too many pieces to count."""
+    if len(sc.segs) > 4000:
+        return None
+    key = (id(run), run.path, sc.uid, lo, hi)
+    got = _CALLS.get(key)
+    if got is not None:
+        return got
+    import bisect
+    out = {}
+    if sc.segs:
+        starts = [a for a, _e, _i in sc.segs]
+        rows = run.store.q("SELECT i, pc FROM ticks WHERE i >= ? AND i < ? AND pc >= ? AND pc < ? AND kind = 0",
+                           (sc.segs[0][0], sc.segs[-1][1], lo, hi))
+        for i, p in rows:
+            k = bisect.bisect_right(starts, i) - 1
+            if k >= 0 and i < sc.segs[k][1]:            # not a tick of a callee (recursion runs the same code)
+                out[p] = out.get(p, 0) + 1
+    _CALLS[key] = out
+    while len(_CALLS) > 32:
+        _CALLS.pop(next(iter(_CALLS)))
+    return out

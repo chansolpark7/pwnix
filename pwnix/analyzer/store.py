@@ -34,7 +34,7 @@ class Store:
         self._local = threading.local()
         self.info = {k: json.loads(v) for k, v in self.q("SELECT key, value FROM info")}
         self.n = self.info["n"]
-        self._reg_blocks = LRU(64)
+        self._reg_blocks = LRU(512)           # a frame's stack map reads ~150 blocks; 64 thrashed
         self._pages = LRU(512)
         self._maps = [(i, m) for i, m in self.q("SELECT i, maps FROM maps ORDER BY i")]
         self._maps_i = [i for i, _ in self._maps]
@@ -47,7 +47,10 @@ class Store:
         c = getattr(self._local, "con", None)
         if c is None:
             from .ingest import ro_uri
-            c = sqlite3.connect(ro_uri(self.path), uri=True, check_same_thread=False)
+            # immutable: analysis.db never changes once built (a rebuild replaces the file and
+            # opens a new Run), so SQLite skips locking and re-checking the file on every query,
+            # which costs most of a query on a slow file system (a Windows folder from WSL)
+            c = sqlite3.connect(ro_uri(self.path) + "&immutable=1", uri=True, check_same_thread=False)
             c.execute("PRAGMA cache_size=-65536")
             c.execute("PRAGMA mmap_size=268435456")
             self._local.con = c
@@ -114,6 +117,32 @@ class Store:
         for d in deltas[:t - b * REG_CKPT]:
             regs.update(d)
         return regs
+
+    def regs_many(self, ticks):
+        """{t: registers before tick t} for many ticks: each checkpoint block is replayed once
+        (regs_at replays from the block start for every call)."""
+        out = {}
+        cur_b = None
+        regs = None
+        pos = 0
+        for t in sorted(set(ticks)):
+            if t >= self.n:
+                out[t] = dict(self.info.get("final_regs") or {})
+                continue
+            b = t // REG_CKPT
+            if b != cur_b:
+                blk = self._reg_block(b)
+                if blk is None:
+                    out[t] = dict(self.info.get("final_regs") or {})
+                    continue
+                cur_b, (base, deltas) = b, blk
+                regs = dict(base)
+                pos = b * REG_CKPT
+            while pos < t:
+                regs.update(deltas[pos - cur_b * REG_CKPT])
+                pos += 1
+            out[t] = dict(regs)
+        return out
 
     def regs_iter(self, t0, t1):
         """Yield (i, regs before tick i) for i in [t0, t1). The dict is reused: copy if kept."""

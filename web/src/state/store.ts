@@ -73,25 +73,31 @@ export function setT(t: number): void {
 }
 
 // ------------------------------------------------------- function scope --
-let scopeCtl: AbortController | null = null;
+let scopeBusy: { id: string; t: number } | null = null;
 let scopeTimer: number | undefined;
-/** Load the function scope of the current t (debounced; the latest t wins). */
+/** Load the function scope of the current t. One request at a time: a request in flight is
+ *  never dropped for a newer t (a held arrow key would drop every one and the Trace would only
+ *  follow once the key is let go); its answer is shown, then the latest t is asked for. */
 export function refreshScope(): void {
   clearTimeout(scopeTimer);
-  scopeTimer = window.setTimeout(() => {
-    const id = state.runId;
-    if (!id) return;
-    const t = state.t;
-    scopeCtl?.abort();
-    const c = new AbortController();
-    scopeCtl = c;
-    api.scope(id, t, c.signal).then((sc) => {
-      if (state.runId === id && state.t === t) setState({ scope: sc, scopeT: t, scopeError: null });
-    }, (e: unknown) => {
-      if (c.signal.aborted || (e as Error)?.name === 'AbortError') return;
-      if (state.runId === id && state.t === t) setState({ scopeError: String((e as Error)?.message || e) });
-    });
-  }, 15);
+  scopeTimer = window.setTimeout(loadScope, 15);
+}
+
+function loadScope(): void {
+  const id = state.runId;
+  if (!id || scopeBusy) return;                    // the request in flight asks again when it ends
+  if (state.scope && state.scopeT === state.t) return;
+  const t = state.t;
+  const req = { id, t };
+  scopeBusy = req;
+  api.scope(id, t).then((sc) => {
+    if (state.runId === id && state.scopeT !== state.t) setState({ scope: sc, scopeT: t, scopeError: null });
+  }, (e: unknown) => {
+    if (state.runId === id && state.t === t) setState({ scopeError: String((e as Error)?.message || e) });
+  }).finally(() => {
+    if (scopeBusy === req) scopeBusy = null;
+    if (state.runId && (state.runId !== id || state.t !== t)) loadScope();
+  });
 }
 
 /** The scope of the current t: the loaded one if it is for this t, else fetched now

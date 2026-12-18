@@ -46,6 +46,9 @@ def test_state_matches_independent_replay(recs, arch):
                 assert got.complete, (path, t, hex(pg))
                 assert got.data == bytes(data), (path, t, hex(pg))
             assert st.regs == _raw_regs(rd, t), (path, t)
+        # many ticks at once (stack maps) == one at a time
+        many = run.store.regs_many(times + [run.n + 5])
+        assert all(many[t] == run.store.regs_at(t) for t in times + [run.n + 5]), path
 
 
 def test_final_memory_matches_recorder_hashes(recs, arch):
